@@ -70,8 +70,13 @@ h1{font:italic 400 clamp(64px,14.5vw,210px)/.84 var(--slab);text-transform:upper
 if ('serviceWorker' in navigator && isSecureContext) (async () => {
   const note = t => document.getElementById('saved').textContent = t, wait = ms => new Promise(r => setTimeout(r, ms));
   while (!window.aero?.boot) await wait(400);
-  navigator.serviceWorker.addEventListener('message', e => { if (e.data === 'saved') note('Saved on this device. Plays without internet.'); });
-  try { await navigator.serviceWorker.register('sw.js'); const r = await navigator.serviceWorker.ready; navigator.storage?.persist?.().catch(() => { }); r.active.postMessage('song'); } catch { }
+  try {
+    await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; navigator.storage?.persist?.().catch(() => { });
+    // the song is a second, separate download, so saving it never holds up the one that is playing
+    const c = await caches.open('aeromoto-song-643ce4249d'), song = 'music/magic.mp3';
+    for (let i = 0; i < 5 && !await c.match(song); i++) { if (i) await wait(8000); try { const r = await fetch(song + '?keep', { cache: 'no-store', priority: 'low' }); if (r.status === 200) await c.put(song, r); } catch { } }
+    if (await c.match(song)) note('Saved on this device. Plays without internet.');
+  } catch { }
 })();
 </script>
 </body></html>
