@@ -1,7 +1,7 @@
 // The backdrop: sky, sea, farmland, arch walls, balloons and clouds. Nothing here is a painting: each thing stands at a
 // real place from terrain.js and is swapped for the solid version when you get within SPLIT metres.
 import * as T from '../vendor/three.module.min.js';
-import { U, SKY, SPLIT, keepAlpha, dropY } from './shared.js';
+import { U, SKY, SPLIT, keepAlpha, dropY, LITE, sendStrips } from './shared.js';
 import { GRADE, CZ, BAY, relief, REL, wallOn, hash, balloonAt, wallBefore, wallZ } from './terrain.js';
 import { RULES } from './worlds.js';
 const MAP = 512, CELL = 130, NW = 4;
@@ -11,8 +11,8 @@ const ELEV = `float elev(vec2 w){ return bioAt(w).r; }`;
 export class Far {
   constructor(scene, near, A) {
     this.scene = scene; this.near = near; this.A = A;
-    const srgb = t => { t.colorSpace = T.SRGBColorSpace; return t; }, rep = t => { t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 16; t.generateMipmaps = true; t.minFilter = T.LinearMipmapLinearFilter; return t; };
-    rep(A.skytile); rep(srgb(A.wall)); A.clouds.anisotropy = 4; A.clouds.premultiplyAlpha = false;
+    const srgb = t => { t.colorSpace = T.SRGBColorSpace; return t; }, rep = t => { t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = LITE ? 2 : 16; t.generateMipmaps = true; t.minFilter = T.LinearMipmapLinearFilter; return t; };
+    rep(A.skytile); rep(srgb(A.wall)); A.clouds.anisotropy = LITE ? 1 : 4; A.clouds.premultiplyAlpha = false;
     this.half = new Uint16Array(MAP * MAP * 4); this.mapT = new T.DataTexture(this.half, MAP, MAP, T.RGBAFormat, T.HalfFloatType); this.mapT.wrapS = this.mapT.wrapT = T.RepeatWrapping; this.mapT.minFilter = this.mapT.magFilter = T.LinearFilter; this.mc = null;
     U.uMap.value = this.mapT; this.u = { ...U, uTile: { value: A.skytile }, uWallT: { value: A.wall }, uCl: { value: A.clouds }, uRise: { value: 0 }, uMoon: { value: 0 } };
     this.sky(); this.land(); this.walls(); this.balloons(); this.clouds();
@@ -36,11 +36,11 @@ export class Far {
         // sun or moon
         float sd=acos(clamp(s,-1.,1.)); if(uMoon<.5){ c+=uSunC*(smoothstep(.0135,.0105,sd)*9.+.045/(sd*14.+.05)*uGlow*.16); }
         else { float k=smoothstep(.0225,.0205,sd); vec3 sx=normalize(cross(vec3(0.,1.,0.),uSun)),sy=cross(uSun,sx); vec2 mp=vec2(dot(d,sx),dot(d,sy))/.022; float cr=texture2D(uNoise,mp*.11+.2).r; c=mix(c,vec3(2.1,2.15,2.0)*(.62+.62*smoothstep(.35,.62,cr)),k); c+=uSunC*(.05/(sd*9.+.06))*.30; }
-        gl_FragColor=vec4(c,1.); }`, { side: T.BackSide, depthWrite: false, depthTest: false });
-    const s = new T.Mesh(g, m); s.frustumCulled = false; s.renderOrder = -10; this.scene.add(s); this.dome = s;
+        gl_FragColor=vec4(c,1.); }`, { side: T.BackSide, depthWrite: false, depthTest: LITE });
+    const s = new T.Mesh(g, m); s.frustumCulled = false; s.renderOrder = LITE ? 10 : -10;   /* phones: last, so only where no land is in front */ this.scene.add(s); this.dome = s;
   }
   land() {
-    const RN = 170, AN = 320, R0 = SPLIT - 700, p = [], ix = []; for (let r = 0; r < RN; r++) { const R = R0 * (90000 / R0) ** (r / (RN - 1)); for (let a = 0; a < AN; a++) { const t = a / AN * 6.28318530718; p.push(Math.cos(t) * R, 0, Math.sin(t) * R); } }
+    const RN = LITE ? 110 : 170, AN = LITE ? 210 : 320, R0 = SPLIT - 700, p = [], ix = []; for (let r = 0; r < RN; r++) { const R = R0 * (90000 / R0) ** (r / (RN - 1)); for (let a = 0; a < AN; a++) { const t = a / AN * 6.28318530718; p.push(Math.cos(t) * R, 0, Math.sin(t) * R); } }
     for (let r = 0; r < RN - 1; r++) for (let a = 0; a < AN; a++) { const i = r * AN + a, j = r * AN + (a + 1) % AN; ix.push(i, j, i + AN, j, j + AN, i + AN); }
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setIndex(ix); const V = ELEV + `varying vec3 vR; varying vec2 vW;`;
     const m = this.mat(V + `void main(){ vW=uCW+position.xz; float e=elev(vW); vec3 rel=vec3(position.x,uGY-uCam.y+${GRADE}*position.z+max(e,0.)+dropY(position.xz),position.z); vR=rel; ${pos4} }`,
@@ -66,7 +66,7 @@ export class Far {
     for (let k = 0; k < NW; k++) { const u = { ...this.u, uWn: { value: 1 }, uTopY: { value: 640 } }; const ms = [[this.near, true], [this.scene, false]].map(([sc, nr]) => { const m = new T.Mesh(ig, this.mat(V, F(nr), { side: T.DoubleSide }, u)); m.frustumCulled = false; sc.add(m); return m; }); this.wallM.push({ u, ms }); }
   }
   balloons() {
-    const pr = []; for (let i = 0; i <= 26; i++) { const t = i / 26, a = t * Math.PI * .93; pr.push(new T.Vector2(Math.sin(a) * (1 - .18 * t * t) * 9 + .001, Math.cos(a) * 9.5 * (t > .5 ? 1.32 : 1))); } const env = new T.LatheGeometry(pr, 40); const bk = new T.CylinderGeometry(1.1, .9, 1.7, 12); bk.translate(0, -16.5, 0); const n = 120; this.bal = []; this.bl = [];
+    const pr = []; for (let i = 0; i <= 26; i++) { const t = i / 26, a = t * Math.PI * .93; pr.push(new T.Vector2(Math.sin(a) * (1 - .18 * t * t) * 9 + .001, Math.cos(a) * 9.5 * (t > .5 ? 1.32 : 1))); } const env = new T.LatheGeometry(LITE ? pr.filter((_, i) => i % 2 === 0) : pr, LITE ? 20 : 40); const bk = new T.CylinderGeometry(1.1, .9, 1.7, 12); bk.translate(0, -16.5, 0); const n = LITE ? 60 : 120; this.bal = []; this.bl = [];
     for (const [g, k] of [[env, 1], [bk, 0]]) { const m = new T.InstancedMesh(g, this.mat(`varying vec3 vN,vR,vP; varying float vI; void main(){ vI=instanceMatrix[3].w; vP=position; vN=normal; mat4 M=instanceMatrix; M[3].w=1.; vec3 q=(M*vec4(position,1.)).xyz; q.y+=dropY(q.xz-uCam.xz); vec3 rel=q-uCam; vR=rel; ${pos4} }`, `varying vec3 vN,vR,vP; varying float vI;
         void main(){ vec3 n=normalize(vN),v=normalize(vR); float a=atan(vP.z,vP.x)/6.2832*16.; vec3 p1=fract(vI*3.)<.5?uA:uB,p2=vec3(.95); vec3 c=${k ? 'mix(p1,p2,step(.5,fract(a*.5)))' : 'vec3(.45,.22,.07)'}; ${k ? 'c=mix(c,p1,step(abs(vP.y+1.),1.3));' : ''} vec3 o=c*(uSunC*toonN(dot(n,uSun)*.5+.42)*.8+uAmb*.85); o+=c*vec3(1.,.62,.25)*uNight*(.8+.25*sin(uT*3.+vI*50.))*${k ? 'smoothstep(9.,-13.,vP.y)*1.6' : '.3'}; o+=uSunC*step(.93,dot(reflect(v,n),uSun))*.6; gl_FragColor=vec4(hazed(o,vR,uHaze),.5); }`), n); m.frustumCulled = false; this.near.add(m); this.bal.push(m); }
     this.balN = n;
@@ -80,10 +80,16 @@ export class Far {
           vec3 c=uSunC*(l*.36+rim*.45+.085)+uAmb*(.44+.22*t.g)+uGnd*.10*(1.-t.g); c=mix(c,vec3(.03,.17,.80)*(l*.62+.10*t.g)+vec3(.002,.016,.11)+vec3(.35,.5,.8)*rim*.5,uNight*.88); c=mix(c,uAmb*.30+uB*.05,smoothstep(.62,.30,a0)*uToon*.75); gl_FragColor=vec4(hazed(c,vR,uHaze),a); }`, { ...keepAlpha, depthWrite: false }); const me = new T.Mesh(g, m); me.frustumCulled = false; me.renderOrder = 5; sc.add(me); return { g, A, B, n }; };
     this.cF = make(this.scene, n); this.cN = make(this.near, NP);
   }
+  // the first full map, a few rows at a time, so the loading bar keeps moving
+  async fill(px, pz, tick) {
+    const cx = Math.floor(px / CELL), cz = Math.floor(pz / CELL), R = MAP / 2, Q = MAP - 1, hf = T.DataUtils.toHalfFloat, h = this.half;
+    for (let j = cz - R; j < cz + R; j++) { for (let i = cx - R; i < cx + R; i++) { const k = ((j & Q) * MAP + (i & Q)) * 4; h[k] = hf(relief(i * CELL, j * CELL)); h[k + 1] = hf(REL.sand); h[k + 2] = hf(REL.snow - REL.wood); h[k + 3] = hf(REL.peak); } if (!(j & 7)) await tick((j - cz + R) / MAP); }
+    this.mc = [cx, cz]; this.mapT.needsUpdate = true;
+  }
   updateMap(px, pz) {
     const cx = Math.floor(px / CELL), cz = Math.floor(pz / CELL), R = MAP / 2, Q = MAP - 1; const hf = T.DataUtils.toHalfFloat, set = (i, j) => { const k = ((j & Q) * MAP + (i & Q)) * 4, h = this.half; h[k] = hf(relief(i * CELL, j * CELL)); h[k + 1] = hf(REL.sand); h[k + 2] = hf(REL.snow - REL.wood); h[k + 3] = hf(REL.peak); };
     if (this.mc === null || Math.abs(cx - this.mc[0]) > R || Math.abs(cz - this.mc[1]) > R) { for (let j = cz - R; j < cz + R; j++) for (let i = cx - R; i < cx + R; i++) set(i, j); this.mapT.needsUpdate = true; }
-    else { const [ox, oz] = this.mc, dx = cx - ox, dz = cz - oz; if (!dx && !dz) return; for (let i = dx > 0 ? ox + R : cx - R; i < (dx > 0 ? cx + R : ox - R); i++) for (let j = cz - R; j < cz + R; j++) set(i, j); for (let j = dz > 0 ? oz + R : cz - R; j < (dz > 0 ? cz + R : oz - R); j++) for (let i = cx - R; i < cx + R; i++) set(i, j); this.mapT.needsUpdate = true; }
+    else { const [ox, oz] = this.mc, dx = cx - ox, dz = cz - oz; if (!dx && !dz) return; for (let i = dx > 0 ? ox + R : cx - R; i < (dx > 0 ? cx + R : ox - R); i++) for (let j = cz - R; j < cz + R; j++) set(i, j); for (let j = dz > 0 ? oz + R : cz - R; j < (dz > 0 ? cz + R : oz - R); j++) for (let i = cx - R; i < cx + R; i++) set(i, j); if (!sendStrips(this.mapT, MAP, 4, ox, oz, cx, cz)) this.mapT.needsUpdate = true; }
     this.mc = [cx, cz];
   }
   // org: render origin. cam: camera in render space.

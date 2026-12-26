@@ -182,16 +182,16 @@ function rampsIn(x, z) {              // all ramps that can touch this patch
   lastJ = L; lastJK = k; return L;
 }
 export function jumpsNear(x, z, r) { const o = new Map(); for (let a = x - r; a <= x + r; a += LANE) for (let b = z - r; b <= z + r; b += JZ) for (const J of rampsIn(a, b)) if (Math.hypot(J.x - x, J.z - z) < r) o.set(J.key, J); return [...o.values()]; }
-const ramp = { h: 0, mat: 0, flat: 0, bowl: 0, mega: false };
+const ramp = { h: 0, mat: 0, edge: 0, pad: 0, flat: 0, bowl: 0, mega: false };
 function rampAt(x, z) {
-  ramp.h = ramp.mat = ramp.flat = ramp.bowl = 0; ramp.mega = false;
+  ramp.h = ramp.mat = ramp.edge = ramp.flat = ramp.bowl = 0; ramp.mega = false;
   for (const J of rampsIn(x, z)) {
     const dx = x - J.x, dz = z - J.z, v = dx * J.c + dz * J.s, u = dx * J.s - dz * J.c, av = v < 0 ? -v : v; if (u < -J.L - 40 || u > 780 || av > J.W + J.H * 1.1 + 90) continue;   // u runs downhill from the lip
     let p = 0; if (u <= 0) { const t = 1 + u / J.L; if (t > 0) p = t < .8 ? J.H * t * t * .625 / .6 : J.H * (.4 + (t - .8)) / .6; } else p = J.H * (1 - sm(0, J.B, u));
     const side = 1 - sm(J.W, J.W + J.H * 1.1 + 3, av), h = p * side; if (h > ramp.h) ramp.h = h;
     const f = Math.max(sm(-J.L - 38, -J.L + 4, u) * (1 - sm(-2, 8, u)), sm(J.B, J.B + 30, u) * (1 - sm(420, 620, u))) * (1 - sm(J.W + 8, J.W + 44, av)); if (f > ramp.flat) ramp.flat = f;
     if (J.D && u > 12) ramp.bowl -= J.D * sm(12, 330, u) * (1 - sm(330, 780, u)) * (1 - sm(J.W + 20, J.W + 90, av));     // a long bowl that falls away the way you do
-    if (u <= .8 && u > -J.L && av < J.W) { ramp.mat = 2.5 + .45 * v / J.W; ramp.mega = J.mega; ramp.J = J; }
+    if (u <= .8 && u > -J.L) { const e = 2.5 + .45 * v / J.W; if (!ramp.mat && av < J.W * 1.8 && av < J.W + ramp.pad) ramp.edge = e; } if (u <= .8 && u > -J.L && av < J.W) { ramp.mat = 2.5 + .45 * v / J.W; ramp.mega = J.mega; ramp.J = J; }
   }
   return ramp;
 }
@@ -211,6 +211,10 @@ export function normal(x, z, e, o) { const hx = height(x + e, z) - height(x - e,
 export function dirt(x, z, far = false) {
   rampAt(x, z); if (ramp.mat) return ramp.mat; const sea = far ? out[1] : macro(x, z).sea; if (sea > .02) return -sea; const r = roadAt(x, z), c = far ? out[2] : M.city; if (c > .6 && far === false) { const st = street(x, z); if (st) return 1.5; } if (r > .3) return 1.5 * r; if (far) return 0;
   const L = lane(x, z), wear = .5 + .5 * noise(x / 23, z / 31, 21), keep = sm(-.02, .42, noise(L.i * 5.1, z / 190, 22)); return (1 - sm(.24, .9 + .35 * wear, Math.abs(L.d + .35 * noise(z / 9, L.i, 23)))) * keep * (.45 + .45 * wear) * (1 - c);
+}
+// the same for drawing: ramp paint reaches a little past the edge (pad), so its border can be cut cleanly for every pixel. +4 means there is water underneath
+export function dirtPaint(x, z, far, pad) {
+  ramp.pad = pad; const d = dirt(x, z, far), e = ramp.mat || ramp.edge; ramp.pad = 0; if (!e) return d; return e + ((far ? out[1] : macro(x, z).sea) > .3 ? 4 : 0);
 }
 function street(x, z) { const c = cityNear(x, z); if (!c || Math.abs(x - c.x) > c.hw + 30 || Math.abs(z - c.z) > c.hl + 40) return 0; let a = (x - c.x) / CU + (c.C - 1) / 2 + .5, b = (c.z - z) / CW + (c.R - 1) / 2 + .5; a = Math.abs(a - Math.round(a)) * CU; b = Math.abs(b - Math.round(b)) * CW; return a < 13 || b < 20 ? 1 : 0; }
 // a clear spot on a riding line, going downhill from here

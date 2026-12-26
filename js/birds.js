@@ -1,17 +1,17 @@
 // Birds: flocks circle over fixed spots in the world, and wedges of them cross the sky on their own straight way.
 // When a big jump takes you up among them you fly side by side for a second; they never turn to follow you.
 import * as T from '../vendor/three.module.min.js';
-import { patch } from './shared.js';
+import { patch, LITE } from './shared.js';
 import { G } from './bike.js';
 import { height, hash, towerAt } from './terrain.js';
 const CELL = 400, MAX = 320, v = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z), cl = (x, a, b) => Math.min(b, Math.max(a, x)), clampS = x => cl(x, -.45, .3);
 export class Birds {
   constructor(scene) {
     const P = [], N = [], C = [], tri = (a, b, c, k, n = [0, 1, 0]) => { for (const q of [a, b, c]) { P.push(...q); N.push(...(q.n || n)); C.push(k); } };
-    const ball = (x, y, z, rx, ry, rz, k) => { const g = new T.IcosahedronGeometry(1, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const X = p.getX(i), Y = p.getY(i), Z = p.getZ(i), t = z === 0 && Z > 0 ? 1 - .45 * Z : 1; P.push(x + X * rx * t, y + Y * ry * t, z + Z * rz); N.push(X, Y, Z * .4); C.push(k); } };
+    const ball = (x, y, z, rx, ry, rz, k) => { const g = new T.IcosahedronGeometry(1, LITE ? 0 : 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const X = p.getX(i), Y = p.getY(i), Z = p.getZ(i), t = z === 0 && Z > 0 ? 1 - .45 * Z : 1; P.push(x + X * rx * t, y + Y * ry * t, z + Z * rz); N.push(X, Y, Z * .4); C.push(k); } };
     ball(0, 0, 0, .165, .15, .50, 0); ball(0, .075, -.50, .115, .11, .15, 0); for (const [a, b] of [[[-.05, .07, -.60], [.05, .07, -.60]], [[0, .11, -.60], [0, .03, -.60]]]) tri(a, b, [0, .045, -.84], 3);      // body, head, beak
     for (let q = 0; q < 4; q++) { const a = -.5 + q * .25, b = a + .25, e = x => [Math.sin(x) * .52, .03, .34 + Math.cos(x) * .52 - (Math.abs(x) < .1 ? .06 : 0)]; tri([0, .03, .30], e(a), e(b), .8); }                            // tail fan
-    const S = [0, .16, .32, .45, .60, .75, .88, 1], lead = s => s < .45 ? -.22 - .24 * Math.sin(s / .45 * 1.571) : -.46 + .66 * ((s - .45) / .55) ** 1.6, trail = s => s > .99 ? .22 : .30 - .10 * s + .05 * Math.sin(s * 24), top = s => .05 + .16 * Math.sin(Math.min(1, s * 1.3) * 1.9) * .7;      // gull wings: forward to the wrist, then swept back
+    const S = LITE ? [0, .22, .45, .75, 1] : [0, .16, .32, .45, .60, .75, .88, 1], lead = s => s < .45 ? -.22 - .24 * Math.sin(s / .45 * 1.571) : -.46 + .66 * ((s - .45) / .55) ** 1.6, trail = s => s > .99 ? .22 : .30 - .10 * s + .05 * Math.sin(s * 24), top = s => .05 + .16 * Math.sin(Math.min(1, s * 1.3) * 1.9) * .7;      // gull wings: forward to the wrist, then swept back
     for (const k of [-1, 1]) for (let q = 0; q < S.length - 1; q++) { const at = (s, c) => { const z = lead(s) + (trail(s) - lead(s)) * c, p = [k * (.07 + 1.36 * s), top(s) + (c === .4 ? .045 * (1 - s * .6) : 0) - (c === 1 ? .015 : 0), z]; p.n = [k * (s - .3) * .5, 1, (c - .4) * .9]; return p; }, a = S[q], b = S[q + 1], K = a >= .74 ? 2 : 1; for (const [c0, c1] of [[0, .4], [.4, 1]]) { tri(at(a, c0), at(a, c1), at(b, c0), K); tri(at(b, c0), at(a, c1), at(b, c1), K); } }
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(N, 3)); g.setAttribute('aK', new T.Float32BufferAttribute(C, 1)); this.f = new T.InstancedBufferAttribute(new Float32Array(MAX * 4), 4); g.setAttribute('aF', this.f);
     const m = patch(new T.MeshLambertMaterial({ side: T.DoubleSide }), { key: 'bird', soft: true, vhead: 'attribute float aK; attribute vec4 aF; varying float vK,vJ;', fhead: 'varying float vK,vJ;', begin: 'vK=aK; vJ=aF.z; float wx=abs(position.x),wp=uT*aF.x+aF.y,wa=sin(wp)*aF.w; vec3 transformed=position; transformed.y+=(aK>.9&&aK<2.5?1.:0.)*(max(wx-.07,0.)*wa*.80+max(wx-.6,0.)*sin(wp-1.1)*aF.w*.8); transformed.x*=1.-.18*abs(wa);', color: 'vec3 bc=mix(vec3(.96),mix(uA,uB,step(1.5,vJ)),step(.5,vJ)); diffuseColor.rgb=vK<.5?bc:vK<.9?bc*.80:vK<1.5?bc*.90:vK<2.5?(vJ>.5?uC:vec3(.16,.14,.26)):vec3(1.,.50,.03);', light: 'outgoingLight+=diffuseColor.rgb*(.16+uNight*.25);' });
